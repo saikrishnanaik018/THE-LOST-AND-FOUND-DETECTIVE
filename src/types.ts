@@ -16,6 +16,7 @@ export interface ReporterPersonSummary {
 export interface UserProfile {
   id: number;
   uid: string;
+  username?: string | null;
   email: string;
   displayName: string;
   role: 'member' | 'security_admin';

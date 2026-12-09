@@ -1,45 +1,53 @@
+import crypto from 'crypto';
 import { Request, Response, NextFunction } from 'express';
-import { DecodedIdToken } from 'firebase-admin/auth';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { verifySessionToken, type SessionTokenPayload } from '../lib/passwordAuth.ts';
 
-export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+// Process-level fallback signing key when SESSION_SECRET env var is unset
+const RUNTIME_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getSessionSecret(): string {
+  return process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length >= 16
+    ? process.env.SESSION_SECRET.trim()
+    : RUNTIME_FALLBACK_SECRET;
 }
 
-export const requireAuth = async (
+export interface AuthRequest extends Request {
+  user?: SessionTokenPayload;
+}
+
+export const requireAuth = (
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized: Sign in with Google to continue.' });
+    return res
+      .status(401)
+      .json({ error: 'Unauthorized: Log in with your username and password to continue.' });
   }
 
-  const token = authHeader.split('Bearer ')[1];
-  try {
-    const decodedToken = await adminAuth.verifyIdToken(token);
-    req.user = decodedToken;
-    next();
-  } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
+  const token = authHeader.slice('Bearer '.length).trim();
+  const decoded = verifySessionToken(token, getSessionSecret());
+  if (!decoded) {
     return res.status(401).json({ error: 'Unauthorized: Session expired or invalid.' });
   }
+
+  req.user = decoded;
+  next();
 };
 
-export const optionalAuth = async (
+export const optionalAuth = (
   req: AuthRequest,
   _res: Response,
   next: NextFunction
 ) => {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split('Bearer ')[1];
-    try {
-      const decodedToken = await adminAuth.verifyIdToken(token);
-      req.user = decodedToken;
-    } catch {
-      // Ignore invalid optional token and continue as guest
+    const token = authHeader.slice('Bearer '.length).trim();
+    const decoded = verifySessionToken(token, getSessionSecret());
+    if (decoded) {
+      req.user = decoded;
     }
   }
   next();

@@ -1,6 +1,6 @@
 {
   "name": "The Lost & Found Detective",
-  "description": "AI-powered campus and event Lost & Found platform with multimodal vision intake, spatial-temporal vector matching, blind ownership verification, and safe recovery coordination.",
+  "description": "Campus and public-venue Lost & Found platform with real GPS map location, photo intake, blind ownership verification, and safe recovery handoff.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

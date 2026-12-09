@@ -41,14 +41,16 @@ export interface VerificationMessage {
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
+  username: text('username'),
+  passwordHash: text('password_hash'),
   email: text('email').notNull(),
   displayName: text('display_name').notNull().default('Campus Member'),
   role: text('role').notNull().default('member'), // 'member' | 'security_admin'
   campusId: text('campus_id').notNull().default('NB-2026-0104'),
   department: text('department').notNull().default('Computer Science & Design'),
   phone: text('phone').notNull().default(''),
-  bio: text('bio').notNull().default('Active Northbridge campus community member.'),
-  avatarColor: text('avatar_color').notNull().default('#1d4ed8'),
+  bio: text('bio').notNull().default('Active community member.'),
+  avatarColor: text('avatar_color').notNull().default('#b45309'),
   preferredHandoff: text('preferred_handoff').notNull().default('smart_locker'),
   verifiedPerson: boolean('verified_person').notNull().default(true),
   recoveriesCount: integer('recoveries_count').notNull().default(0),

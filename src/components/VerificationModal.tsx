@@ -133,7 +133,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   </div>
                   <p className="text-sm font-semibold text-[#F5F2EB]">Evidence Photo Sealed</p>
                   <p className="text-xs text-[#A89F91] mt-1 leading-relaxed max-w-xs">
-                    To prevent false claims, the found item photograph stays hidden until you answer the Verification Agent&apos;s security prompts.
+                    To prevent false claims, the found item photograph stays hidden until you answer the ownership verification security prompts.
                   </p>
                 </div>
               )}
@@ -219,7 +219,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
             <div className="px-5 py-3 border-b border-amber-500/15 flex items-center justify-between bg-[#0E0E13]">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-amber-400" aria-hidden="true" />
-                <span className="text-sm font-semibold text-[#F5F2EB]">Ownership Verification Agent</span>
+                <span className="text-sm font-semibold text-[#F5F2EB]">Ownership Verification</span>
               </div>
               <span className="text-xs font-mono tabular-nums text-amber-300">
                 Score: {session.score}% · Q{Math.min(session.currentQuestionIndex + 1, session.questions.length)}/
@@ -234,7 +234,7 @@ export const VerificationModal: React.FC<VerificationModalProps> = ({
                   className={`flex flex-col ${msg.role === 'claimant' ? 'items-end' : 'items-start'}`}
                 >
                   <span className="text-[11px] text-[#A89F91] mb-1">
-                    {msg.role === 'agent' ? 'Verification Agent' : 'You'}
+                    {msg.role === 'agent' ? 'Verification Desk' : 'You'}
                   </span>
                   <div
                     className={`max-w-[88%] rounded-xl px-4 py-2.5 text-sm leading-relaxed ${

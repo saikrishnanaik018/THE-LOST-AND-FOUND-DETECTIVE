@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ShieldAlert, XCircle } from 'lucide-react';
+import { getErrorMessage } from '../services/validation';
 import type { DetectiveItem, DisputeCase, FeedAnalytics } from '../types';
 
 interface SecurityPortalProps {
@@ -27,8 +28,8 @@ export const SecurityPortal: React.FC<SecurityPortalProps> = ({
     setBusyId(id);
     try {
       await onResolveDispute(id, resolution);
-    } catch (err: any) {
-      setError(err.message || 'Unable to update dispute status.');
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Unable to update dispute status.'));
     } finally {
       setBusyId(null);
     }
@@ -52,7 +53,7 @@ export const SecurityPortal: React.FC<SecurityPortalProps> = ({
             onClick={onSignIn}
             className="px-4 py-2 text-xs font-semibold bg-amber-500 text-[#070709] rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto"
           >
-            Sign in with Google to Commit Decisions
+            Log in to Commit Decisions
           </button>
         )}
       </div>
@@ -199,7 +200,7 @@ export const SecurityPortal: React.FC<SecurityPortalProps> = ({
             {analytics.totalCases}
           </p>
           <p className="text-xs text-[#A89F91] mt-1">
-            Active cases processed by Vision &amp; Intake Agent.
+            Active cases indexed and matched in custody pool.
           </p>
         </div>
         <div>

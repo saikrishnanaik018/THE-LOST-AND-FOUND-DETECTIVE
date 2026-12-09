@@ -22,9 +22,10 @@ import {
 import {
   evaluateClaimantResponse,
   generateMatchReasoning,
-  generateMultimodalEmbedding,
+  generateMultimodalEmbeddingWithFallback,
   generateVerificationQuestions,
-  runVisionIntake,
+  runVisionIntakeWithFallback,
+  type VisionIntakeResult,
 } from './geminiService.ts';
 
 export async function executeIntakeAndMatchingPipeline(input: {
@@ -39,19 +40,19 @@ export async function executeIntakeAndMatchingPipeline(input: {
   latitude: number;
   longitude: number;
   occurredAt: Date;
-  preAnalyzed?: Awaited<ReturnType<typeof runVisionIntake>>;
+  preAnalyzed?: VisionIntakeResult;
 }) {
-  // 1. Vision & Intake Agent
+  // 1. Vision & Intake Extraction (with deterministic fallback on timeout/missing key)
   const vision =
     input.preAnalyzed ||
-    (await runVisionIntake({
+    (await runVisionIntakeWithFallback({
       type: input.type,
       description: input.description,
       imageBase64: input.imageBase64,
       imageMimeType: input.imageMimeType,
     }));
 
-  const vector = await generateMultimodalEmbedding({
+  const vector = await generateMultimodalEmbeddingWithFallback({
     summaryText: `${vision.title}. ${vision.category} ${vision.brand} ${vision.primaryColor} ${vision.distinguishingMarks}. ${input.description}`,
     imageBase64: input.imageBase64,
     imageMimeType: input.imageMimeType,

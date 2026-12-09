@@ -1,37 +1,73 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { users } from './schema.ts';
 
-export async function getOrCreateUser(
-  uid: string,
-  email: string,
-  displayName?: string,
-  role: 'member' | 'security_admin' = 'member'
-) {
-  try {
-    const result = await db
-      .insert(users)
-      .values({
-        uid,
-        email,
-        displayName: displayName || email.split('@')[0] || 'Campus Member',
-        role,
-        campusId: `NB-2026-${String(Math.abs(uid.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % 9000 + 1000)}`,
-      })
-      .onConflictDoUpdate({
-        target: users.uid,
-        set: {
-          email,
-          ...(displayName ? { displayName } : {}),
-        },
-      })
-      .returning();
+export function sanitizeUserForClient<T extends Record<string, any>>(userRow: T) {
+  const { passwordHash: _omitted, ...safe } = userRow;
+  return safe;
+}
 
-    return result[0];
-  } catch (error) {
-    console.error('Database query failed in getOrCreateUser:', error);
-    throw new Error('Failed to synchronize user profile.', { cause: error });
+export async function getUserById(userId: number) {
+  const [row] = await db.select().from(users).where(eq(users.id, userId)).limit(1);
+  return row || null;
+}
+
+export async function findUserByLogin(identifier: string) {
+  const clean = identifier.trim().replace(/^@+/, '').toLowerCase();
+  if (!clean) return null;
+  const rows = await db
+    .select()
+    .from(users)
+    .where(sql`lower(${users.username}) = ${clean} OR lower(${users.email}) = ${clean}`)
+    .limit(1);
+  return rows[0] || null;
+}
+
+export async function registerPasswordUser(params: {
+  username: string;
+  passwordHash: string;
+  displayName?: string;
+  email?: string;
+}) {
+  const existing = await findUserByLogin(params.username);
+  if (existing) {
+    throw new Error('That username is already taken.');
   }
+
+  // First custom username account (or owner email) receives Security Desk privileges
+  const existingPasswordUsers = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(sql`${users.passwordHash} IS NOT NULL`)
+    .limit(1);
+
+  const normalizedEmail = (params.email || `${params.username}@campus.local`).trim().toLowerCase();
+  const isOwner =
+    normalizedEmail === 'saikrishnanaik637@gmail.com' || existingPasswordUsers.length === 0;
+
+  const uid = `user-${params.username}`;
+  const displayName = (params.displayName || params.username).trim().slice(0, 80);
+  const hashNum = Math.abs(uid.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % 9000 + 1000;
+
+  const [created] = await db
+    .insert(users)
+    .values({
+      uid,
+      username: params.username,
+      passwordHash: params.passwordHash,
+      email: normalizedEmail,
+      displayName,
+      role: isOwner ? 'security_admin' : 'member',
+      campusId: `NB-2026-${hashNum}`,
+      department: isOwner ? 'Security Dispatch & Administration' : 'Community Member',
+      avatarColor: '#b45309',
+      preferredHandoff: 'smart_locker',
+      verifiedPerson: true,
+      recoveriesCount: 0,
+    })
+    .returning();
+
+  return created;
 }
 
 export async function updateUserProfile(

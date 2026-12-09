@@ -481,7 +481,9 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
     typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   );
   const [activePreset, setActivePreset] = useState<CameraPreset>('overview');
+  const [autoOrbit, setAutoOrbit] = useState(false);
   const [hoveredZoneLabel, setHoveredZoneLabel] = useState<string | null>(null);
+  const hoveredZoneIdRef = useRef<string | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   // Stable refs so React prop changes never tear down WebGL
@@ -491,6 +493,7 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
     onSelectZone,
     onDropPin,
     motionPaused,
+    autoOrbit,
   });
   propsRef.current = {
     mode,
@@ -498,6 +501,7 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
     onSelectZone,
     onDropPin,
     motionPaused,
+    autoOrbit,
   };
 
   const sceneHandlesRef = useRef<{
@@ -980,9 +984,11 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
         let obj: THREE.Object3D | null = hits[0].object;
         while (obj && !obj.userData?.zoneId) obj = obj.parent;
         const zone = CAMPUS_ZONES.find((z) => z.id === obj?.userData?.zoneId);
+        hoveredZoneIdRef.current = zone ? zone.id : null;
         setHoveredZoneLabel(zone ? zone.shortLabel : null);
         renderer.domElement.style.cursor = 'pointer';
       } else {
+        hoveredZoneIdRef.current = null;
         setHoveredZoneLabel(null);
         renderer.domElement.style.cursor =
           propsRef.current.mode === 'pin-drop' ? 'crosshair' : 'grab';
@@ -1100,15 +1106,25 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
           }
         }
 
-        // Building halo highlight
+        // Building halo highlight + tactile hover lift
         handles.buildingGroups.forEach((bGroup, zId) => {
           const halo = bGroup.getObjectByName('zone-halo') as THREE.Mesh | undefined;
+          const isHovered = hoveredZoneIdRef.current === zId;
+          const selected = propsRef.current.selectedZoneId === zId;
           if (halo) {
-            const selected = propsRef.current.selectedZoneId === zId;
-            const targetScale = selected ? 1.18 + Math.sin(elapsed * 3) * 0.05 : 1.0;
+            const targetScale = selected
+              ? 1.18 + Math.sin(elapsed * 3) * 0.05
+              : isHovered
+              ? 1.1
+              : 1.0;
             halo.scale.setScalar(THREE.MathUtils.damp(halo.scale.x, targetScale, 8, delta));
           }
+          const targetLift = isHovered || selected ? 0.14 : 0;
+          bGroup.position.y = THREE.MathUtils.damp(bGroup.position.y, targetLift, 9, delta);
         });
+
+        controls.autoRotate = propsRef.current.autoOrbit && !propsRef.current.motionPaused;
+        controls.autoRotateSpeed = 1.15;
 
         if (!propsRef.current.motionPaused) {
           // Radar sweep rotation
@@ -1283,12 +1299,20 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
     }
   }, [items, matches, mode]);
 
-  // Sync live GPS beacon coordinates
+  // Sync live GPS beacon coordinates (clamp to nearest landmark in miniature 3D view when off-campus)
   useEffect(() => {
     const handles = sceneHandlesRef.current;
     if (!handles) return;
     if (liveLocation?.enabled && liveLocation.latitude !== null && liveLocation.longitude !== null) {
-      const { x, z } = gpsToWorldXZ(liveLocation.latitude, liveLocation.longitude);
+      const targetLat =
+        liveLocation.isOffCampus && liveLocation.nearestZone
+          ? liveLocation.nearestZone.latitude
+          : liveLocation.latitude;
+      const targetLng =
+        liveLocation.isOffCampus && liveLocation.nearestZone
+          ? liveLocation.nearestZone.longitude
+          : liveLocation.longitude;
+      const { x, z } = gpsToWorldXZ(targetLat, targetLng);
       handles.liveUserGroup.position.set(x, 0, z);
       handles.liveUserGroup.visible = true;
     } else {
@@ -1452,6 +1476,18 @@ export const Campus3DScene: React.FC<Campus3DSceneProps> = ({
                       <span>Pause 3D</span>
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setAutoOrbit((prev) => !prev)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    autoOrbit
+                      ? 'bg-amber-500 text-[#070709] border-amber-400 font-semibold'
+                      : 'bg-[#16161D] text-[#E5DEC9] border-amber-500/25 hover:bg-amber-500/10'
+                  }`}
+                >
+                  {autoOrbit ? 'Orbiting' : 'Auto-Orbit'}
                 </button>
 
                 <button

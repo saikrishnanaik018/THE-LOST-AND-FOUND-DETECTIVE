@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { CAMPUS_ZONES } from '../data/campusZones';
 import { formatDistanceMeters } from '../agents/locationLogic';
+import { getErrorMessage } from '../services/validation';
 import type {
   DetectiveItem,
   LiveLocationState,
@@ -129,11 +130,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setEditing(false);
       setSaveNotice(
         isAuthenticated
-          ? 'Person profile saved to Cloud SQL.'
-          : 'Person profile updated in live preview. Sign in with Google to save permanently.'
+          ? 'Person profile saved to your account.'
+          : 'Person profile updated in preview. Log in with your username and password to save permanently.'
       );
-    } catch (err: any) {
-      setSaveError(err.message || 'Unable to save profile.');
+    } catch (err: unknown) {
+      setSaveError(getErrorMessage(err, 'Unable to save profile.'));
     } finally {
       setSaving(false);
     }
@@ -160,7 +161,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             Campus Person Profile &amp; Watchlist
           </h1>
           <p className="text-sm text-[#A89F91] mt-1">
-            Verified person identity details, campus contact coordinates, handoff preferences, and live zone alerts.
+            Verified person identity details, real GPS proximity coordinates, handoff preferences, and zone alerts.
           </p>
         </div>
 
@@ -171,7 +172,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={onSignIn}
               className="px-4 py-2 text-xs font-medium bg-[#16161D] text-amber-300 border border-amber-500/30 rounded-lg hover:bg-amber-500/10 transition-colors whitespace-nowrap shrink-0"
             >
-              Sign in with Google
+              Log in / Sign up
             </button>
           )}
           <button

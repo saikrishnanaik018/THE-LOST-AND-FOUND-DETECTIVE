@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { CAMPUS_ZONES, findNearestZone } from '../data/campusZones';
+import { findNearestZone } from '../data/campusZones';
 import { haversineMeters } from '../agents/matchingLogic';
 import type { LiveLocationState } from '../types';
 
@@ -15,51 +15,29 @@ const INITIAL_STATE: LiveLocationState = {
   nearestZone: null,
   distanceToZoneMeters: null,
   updatedAt: null,
-  sourceLabel: 'Off',
+  sourceLabel: 'GPS permission needed — allow location or tap the map',
 };
-
-// Deterministic campus coordinates (Alder Quad Walkway) when hardware GPS is unavailable
-const CAMPUS_LIVE_WALK_WAYPOINTS = [
-  { latitude: 37.87215, longitude: -122.25915, label: 'Central Quad Walkway' },
-  { latitude: 37.87245, longitude: -122.25825, label: 'Innovation Atrium Steps' },
-  { latitude: 37.87175, longitude: -122.25895, label: 'Alder Library South Plaza' },
-];
 
 export function useLiveLocation() {
   const [location, setLocation] = useState<LiveLocationState>(INITIAL_STATE);
   const watchIdRef = useRef<number | null>(null);
-  const waypointIndexRef = useRef(0);
   const autoRequestedRef = useRef(false);
 
-  const applyCoordinates = useCallback(
-    (
-      campusLat: number,
-      campusLng: number,
-      deviceLat: number,
-      deviceLng: number,
-      isOffCampus: boolean,
-      accuracyMeters: number | null,
-      status: 'active' | 'simulated',
-      sourceLabel: string
-    ) => {
-      const nearestZone = findNearestZone(campusLat, campusLng);
-      const distanceToZoneMeters = haversineMeters(
-        campusLat,
-        campusLng,
-        nearestZone.latitude,
-        nearestZone.longitude
-      );
+  const applyRealCoordinates = useCallback(
+    (lat: number, lng: number, accuracyMeters: number | null, sourceLabel: string) => {
+      const nearestZone = findNearestZone(lat, lng);
+      const dist = haversineMeters(lat, lng, nearestZone.latitude, nearestZone.longitude);
       setLocation({
         enabled: true,
-        status,
-        latitude: campusLat,
-        longitude: campusLng,
-        deviceLatitude: deviceLat,
-        deviceLongitude: deviceLng,
-        isOffCampus,
+        status: 'active',
+        latitude: lat,
+        longitude: lng,
+        deviceLatitude: lat,
+        deviceLongitude: lng,
+        isOffCampus: dist > 15000,
         accuracyMeters,
         nearestZone,
-        distanceToZoneMeters,
+        distanceToZoneMeters: dist,
         updatedAt: new Date().toISOString(),
         sourceLabel,
       });
@@ -75,123 +53,92 @@ export function useLiveLocation() {
     setLocation(INITIAL_STATE);
   }, []);
 
-  const activateSimulatedCampusGps = useCallback(() => {
-    const wp =
-      CAMPUS_LIVE_WALK_WAYPOINTS[waypointIndexRef.current % CAMPUS_LIVE_WALK_WAYPOINTS.length];
-    waypointIndexRef.current += 1;
-    applyCoordinates(
-      wp.latitude,
-      wp.longitude,
-      wp.latitude,
-      wp.longitude,
-      false,
-      14,
-      'simulated',
-      `Simulated Campus GPS (${wp.label})`
-    );
-  }, [applyCoordinates]);
-
   const startTracking = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocation({
+        ...INITIAL_STATE,
+        status: 'error',
+        sourceLabel: 'Browser geolocation unavailable — pick a location on the map',
+        errorMessage: 'Geolocation is not supported in this browser.',
+      });
+      return;
+    }
+
     setLocation((prev) => ({
       ...prev,
       enabled: true,
       status: 'locating',
-      sourceLabel: 'Acquiring current location...',
+      sourceLabel: 'Reading live device GPS...',
       errorMessage: undefined,
     }));
-
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      activateSimulatedCampusGps();
-      return;
-    }
 
     if (watchIdRef.current !== null) {
       navigator.geolocation.clearWatch(watchIdRef.current);
       watchIdRef.current = null;
     }
 
-    let resolvedOnce = false;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        resolvedOnce = true;
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const accuracy = Math.round(pos.coords.accuracy || 15);
-        const zoneCheck = findNearestZone(lat, lng);
-        const dist = haversineMeters(lat, lng, zoneCheck.latitude, zoneCheck.longitude);
-
-        if (dist > 15000) {
-          // Keep exact real-world current GPS coordinates in deviceLatitude/deviceLongitude
-          // while anchoring the 3D miniature campus beacon at Northbridge Quad
-          applyCoordinates(
-            CAMPUS_ZONES[0].latitude + 0.00022,
-            CAMPUS_ZONES[0].longitude + 0.00034,
-            lat,
-            lng,
-            true,
-            accuracy,
-            'active',
-            'Current Device GPS'
-          );
-        } else {
-          applyCoordinates(
-            lat,
-            lng,
-            lat,
-            lng,
-            false,
-            accuracy,
-            'active',
-            'Current Location (Live GPS)'
-          );
-        }
+        applyRealCoordinates(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          Math.round(pos.coords.accuracy || 15),
+          'Live Device GPS'
+        );
       },
-      () => {
-        if (!resolvedOnce) {
-          activateSimulatedCampusGps();
-        }
+      (err) => {
+        setLocation({
+          ...INITIAL_STATE,
+          enabled: false,
+          status: 'error',
+          sourceLabel: 'Location access denied — enable GPS or click the map',
+          errorMessage:
+            err.message ||
+            'Enable browser location access or click anywhere on the map to set your position.',
+        });
       },
-      { enableHighAccuracy: true, timeout: 4000, maximumAge: 10000 }
+      { enableHighAccuracy: true, timeout: 6000, maximumAge: 10000 }
     );
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        const accuracy = Math.round(pos.coords.accuracy || 12);
-        const nearest = findNearestZone(lat, lng);
-        const dist = haversineMeters(lat, lng, nearest.latitude, nearest.longitude);
-
-        if (dist > 15000) {
-          applyCoordinates(
-            CAMPUS_ZONES[0].latitude + 0.00022,
-            CAMPUS_ZONES[0].longitude + 0.00034,
-            lat,
-            lng,
-            true,
-            accuracy,
-            'active',
-            'Current Device GPS'
-          );
-        } else {
-          applyCoordinates(
-            lat,
-            lng,
-            lat,
-            lng,
-            false,
-            accuracy,
-            'active',
-            'Current Location (Live GPS)'
-          );
-        }
+        applyRealCoordinates(
+          pos.coords.latitude,
+          pos.coords.longitude,
+          Math.round(pos.coords.accuracy || 12),
+          'Live Device GPS'
+        );
       },
       () => {
-        // Ignore background watch errors once fallback is active
+        // Keep current error/state if watch cannot update
       },
       { enableHighAccuracy: true, maximumAge: 15000 }
     );
-  }, [activateSimulatedCampusGps, applyCoordinates]);
+  }, [applyRealCoordinates]);
+
+  const setManualMapLocation = useCallback(
+    (lat: number, lng: number, label = 'Selected Map Location') => {
+      const nearestZone = findNearestZone(lat, lng);
+      const dist = haversineMeters(lat, lng, nearestZone.latitude, nearestZone.longitude);
+      setLocation((prev) => ({
+        ...prev,
+        enabled: true,
+        status: 'active',
+        latitude: lat,
+        longitude: lng,
+        deviceLatitude: prev.deviceLatitude ?? lat,
+        deviceLongitude: prev.deviceLongitude ?? lng,
+        isOffCampus: dist > 15000,
+        accuracyMeters: prev.accuracyMeters,
+        nearestZone,
+        distanceToZoneMeters: dist,
+        updatedAt: new Date().toISOString(),
+        sourceLabel: label,
+        errorMessage: undefined,
+      }));
+    },
+    []
+  );
 
   const toggleLiveLocation = useCallback(() => {
     if (location.enabled) {
@@ -201,7 +148,6 @@ export function useLiveLocation() {
     }
   }, [location.enabled, startTracking, stopTracking]);
 
-  // Automatically attempt to acquire current location on first load
   useEffect(() => {
     if (!autoRequestedRef.current) {
       autoRequestedRef.current = true;
@@ -220,6 +166,6 @@ export function useLiveLocation() {
     stopTracking,
     toggleLiveLocation,
     refreshCurrentLocation: startTracking,
-    stepSimulatedPosition: activateSimulatedCampusGps,
+    setManualMapLocation,
   };
 }

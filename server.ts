@@ -16,15 +16,33 @@ import {
   type VerificationMessage,
 } from './src/db/schema.ts';
 import { ensureSeedData } from './src/db/seed.ts';
-import { getOrCreateUser, updateUserProfile } from './src/db/users.ts';
-import { optionalAuth, requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import {
+  findUserByLogin,
+  getUserById,
+  registerPasswordUser,
+  sanitizeUserForClient,
+  updateUserProfile,
+} from './src/db/users.ts';
+import {
+  hashPassword,
+  isValidUsername,
+  normalizeUsername,
+  signSessionToken,
+  verifyPassword,
+} from './src/lib/passwordAuth.ts';
+import {
+  getSessionSecret,
+  optionalAuth,
+  requireAuth,
+  type AuthRequest,
+} from './src/middleware/auth.ts';
 import {
   executeIntakeAndMatchingPipeline,
   processVerificationAnswer,
   runAllPendingMatches,
   startVerificationForMatch,
 } from './src/agents/pipeline.ts';
-import { evaluateClaimantResponse, runVisionIntake } from './src/agents/geminiService.ts';
+import { evaluateClaimantResponse, runVisionIntakeWithFallback } from './src/agents/geminiService.ts';
 import {
   buildBlindQuestionsFromHiddenDetails,
   evaluateAnswerFallback,
@@ -33,6 +51,7 @@ import {
 } from './src/agents/verificationLogic.ts';
 import { maskCampusId } from './src/agents/locationLogic.ts';
 import { CAMPUS_ZONES, findNearestZone } from './src/data/campusZones.ts';
+import { getErrorMessage, validateIntakeSubmission } from './src/services/validation.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -48,7 +67,6 @@ async function ensureSeedOnce() {
   return seedPromise;
 }
 
-// Ephemeral in-memory demo verification sessions for unauthenticated sandbox testing
 const demoSessions = new Map<
   string,
   {
@@ -76,15 +94,103 @@ async function startServer() {
     res.json({ ok: true, service: 'lost-and-found-detective' });
   });
 
-  app.post('/api/auth/sync', requireAuth, async (req: AuthRequest, res) => {
+  // Instagram-style Username & Password Registration
+  app.post('/api/auth/register', async (req, res) => {
     try {
-      const uid = req.user!.uid;
-      const email = req.user!.email || `${uid}@northbridge.edu`;
-      const name = typeof req.user!.name === 'string' ? req.user!.name : undefined;
-      const user = await getOrCreateUser(uid, email, name);
-      res.json({ user });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Failed to sync user.' });
+      await ensureSeedOnce();
+      const { username, password, displayName, email } = req.body as {
+        username?: string;
+        password?: string;
+        displayName?: string;
+        email?: string;
+      };
+
+      const normalized = normalizeUsername(username || '');
+      if (!isValidUsername(normalized)) {
+        return res.status(400).json({
+          error: 'Username must be 3–30 characters using letters, numbers, dots, or underscores.',
+        });
+      }
+      if (!password || typeof password !== 'string' || password.length < 6) {
+        return res.status(400).json({
+          error: 'Password must be at least 6 characters long.',
+        });
+      }
+
+      const passwordHash = hashPassword(password);
+      const user = await registerPasswordUser({
+        username: normalized,
+        passwordHash,
+        displayName,
+        email,
+      });
+
+      const token = signSessionToken(
+        {
+          sub: user.id,
+          uid: user.uid,
+          username: user.username || normalized,
+          email: user.email,
+          name: user.displayName,
+          role: (user.role as 'member' | 'security_admin') || 'member',
+        },
+        getSessionSecret()
+      );
+
+      res.status(201).json({
+        token,
+        user: { ...sanitizeUserForClient(user), isPreview: false },
+      });
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, 'Registration failed.');
+      res.status(msg.includes('taken') ? 409 : 500).json({ error: msg });
+    }
+  });
+
+  // Instagram-style Username & Password Login
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      await ensureSeedOnce();
+      const { username, password } = req.body as { username?: string; password?: string };
+      if (!username || !password) {
+        return res.status(400).json({ error: 'Username and password are required.' });
+      }
+
+      const user = await findUserByLogin(username);
+      if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+        return res.status(401).json({ error: 'Incorrect username or password.' });
+      }
+
+      const token = signSessionToken(
+        {
+          sub: user.id,
+          uid: user.uid,
+          username: user.username || user.uid,
+          email: user.email,
+          name: user.displayName,
+          role: (user.role as 'member' | 'security_admin') || 'member',
+        },
+        getSessionSecret()
+      );
+
+      res.json({
+        token,
+        user: { ...sanitizeUserForClient(user), isPreview: false },
+      });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Login failed.') });
+    }
+  });
+
+  app.get('/api/auth/me', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const user = await getUserById(req.user!.sub);
+      if (!user) {
+        return res.status(404).json({ error: 'Account not found.' });
+      }
+      res.json({ user: { ...sanitizeUserForClient(user), isPreview: false } });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Unable to load account.') });
     }
   });
 
@@ -162,22 +268,20 @@ async function startServer() {
       let activeProfile = null;
       let userAlerts: Array<typeof watchlistAlerts.$inferSelect> = [];
       if (req.user) {
-        const syncedUser = await getOrCreateUser(
-          req.user.uid,
-          req.user.email || `${req.user.uid}@northbridge.edu`,
-          typeof req.user.name === 'string' ? req.user.name : undefined
-        );
-        activeProfile = { ...syncedUser, isPreview: false };
-        userAlerts = await db
-          .select()
-          .from(watchlistAlerts)
-          .where(eq(watchlistAlerts.userId, syncedUser.id))
-          .orderBy(desc(watchlistAlerts.createdAt));
+        const currentUser = await getUserById(req.user.sub);
+        if (currentUser) {
+          activeProfile = { ...sanitizeUserForClient(currentUser), isPreview: false };
+          userAlerts = await db
+            .select()
+            .from(watchlistAlerts)
+            .where(eq(watchlistAlerts.userId, currentUser.id))
+            .orderBy(desc(watchlistAlerts.createdAt));
+        }
       } else {
         const previewMember = allUsers.find((u) => u.uid === 'seed-claimant-maya') || allUsers[0];
         if (previewMember) {
           activeProfile = {
-            ...previewMember,
+            ...sanitizeUserForClient(previewMember),
             isPreview: true,
           };
           userAlerts = await db
@@ -215,34 +319,28 @@ async function startServer() {
         profile: activeProfile,
         watchlistAlerts: userAlerts,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Error loading feed:', error);
-      res.status(500).json({ error: error.message || 'Failed to load feed.' });
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to load feed.') });
     }
   });
 
   app.put('/api/profile', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email || `${req.user!.uid}@northbridge.edu`,
-        typeof req.user!.name === 'string' ? req.user!.name : undefined
-      );
+      const user = await getUserById(req.user!.sub);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
       const updated = await updateUserProfile(user.id, req.body || {});
-      res.json({ profile: { ...updated, isPreview: false } });
-    } catch (error: any) {
+      res.json({ profile: { ...sanitizeUserForClient(updated), isPreview: false } });
+    } catch (error: unknown) {
       console.error('Profile update error:', error);
-      res.status(500).json({ error: error.message || 'Failed to update profile details.' });
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to update profile details.') });
     }
   });
 
   app.post('/api/watchlist', requireAuth, async (req: AuthRequest, res) => {
     try {
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email || `${req.user!.uid}@northbridge.edu`,
-        typeof req.user!.name === 'string' ? req.user!.name : undefined
-      );
+      const user = await getUserById(req.user!.sub);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
       const { zoneId, itemId, label, notifyLiveLocation } = req.body as {
         zoneId?: string;
         itemId?: number | null;
@@ -263,29 +361,26 @@ async function startServer() {
         })
         .returning();
       res.status(201).json({ alert: created });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Failed to create watchlist alert.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to create watchlist alert.') });
     }
   });
 
   app.delete('/api/watchlist/:id', requireAuth, async (req: AuthRequest, res) => {
     try {
       const alertId = Number(req.params.id);
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email || `${req.user!.uid}@northbridge.edu`,
-        typeof req.user!.name === 'string' ? req.user!.name : undefined
-      );
+      const user = await getUserById(req.user!.sub);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
       await db
         .delete(watchlistAlerts)
         .where(and(eq(watchlistAlerts.id, alertId), eq(watchlistAlerts.userId, user.id)));
       res.json({ ok: true });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Failed to remove watchlist alert.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to remove watchlist alert.') });
     }
   });
 
-  // Vision & Intake Agent preview endpoint (Gemini 4 Hydrogen multimodal extraction)
+  // Auto-tagging preview endpoint with graceful deterministic fallback
   app.post('/api/intake/analyze', async (req, res) => {
     try {
       const { type, description, imageBase64, imageMimeType } = req.body as {
@@ -296,10 +391,10 @@ async function startServer() {
       };
 
       if (!description || !description.trim()) {
-        return res.status(400).json({ error: 'Please provide an item description before running Vision Intake.' });
+        return res.status(400).json({ error: 'Please provide an item description before extracting tags.' });
       }
 
-      const result = await runVisionIntake({
+      const result = await runVisionIntakeWithFallback({
         type: type === 'found' ? 'found' : 'lost',
         description: description.trim(),
         imageBase64,
@@ -307,19 +402,18 @@ async function startServer() {
       });
 
       res.json({ analysis: result });
-    } catch (error: any) {
-      console.error('Vision intake error:', error);
-      res.status(500).json({ error: error.message || 'Vision & Intake Agent failed to analyze item.' });
+    } catch (error: unknown) {
+      console.error('Intake tag extraction error:', error);
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to extract item attributes.') });
     }
   });
 
-  // Authenticated DB submission + pgvector matching pipeline
+  // Authenticated DB submission + matching pipeline
   app.post('/api/items', requireAuth, async (req: AuthRequest, res) => {
     try {
       await ensureSeedOnce();
-      const uid = req.user!.uid;
-      const email = req.user!.email || `${uid}@northbridge.edu`;
-      const user = await getOrCreateUser(uid, email, req.user!.name);
+      const user = await getUserById(req.user!.sub);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
 
       const {
         type,
@@ -335,8 +429,16 @@ async function startServer() {
         preAnalyzed,
       } = req.body;
 
-      if (!description || !type || typeof latitude !== 'number' || typeof longitude !== 'number') {
-        return res.status(400).json({ error: 'Missing required item fields (type, description, location coordinates).' });
+      const validation = validateIntakeSubmission({
+        type: String(type || ''),
+        description: String(description || ''),
+        latitude: Number(latitude),
+        longitude: Number(longitude),
+        occurredAt: String(occurredAt || new Date().toISOString()),
+        imageMimeType,
+      });
+      if (!validation.valid) {
+        return res.status(400).json({ error: validation.firstError });
       }
 
       const result = await executeIntakeAndMatchingPipeline({
@@ -348,8 +450,8 @@ async function startServer() {
         imageMimeType,
         locationZone,
         locationName,
-        latitude,
-        longitude,
+        latitude: Number(latitude),
+        longitude: Number(longitude),
         occurredAt: occurredAt ? new Date(occurredAt) : new Date(),
         preAnalyzed,
       });
@@ -358,9 +460,9 @@ async function startServer() {
         item: sanitizeFoundItemForClient(result.item, false),
         matches: result.matches,
       });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Create item error:', error);
-      res.status(500).json({ error: error.message || 'Failed to submit item report.' });
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to submit item report.') });
     }
   });
 
@@ -368,8 +470,8 @@ async function startServer() {
     try {
       const count = await runAllPendingMatches();
       res.json({ newMatches: count });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Matching scan failed.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Matching scan failed.') });
     }
   });
 
@@ -380,11 +482,9 @@ async function startServer() {
       if (!matchId) {
         return res.status(400).json({ error: 'matchId is required.' });
       }
-      const user = await getOrCreateUser(
-        req.user!.uid,
-        req.user!.email || `${req.user!.uid}@northbridge.edu`,
-        req.user!.name
-      );
+      const user = await getUserById(req.user!.sub);
+      if (!user) return res.status(404).json({ error: 'Account not found.' });
+
       const session = await startVerificationForMatch({
         matchId: Number(matchId),
         claimantUserId: user.id,
@@ -400,9 +500,9 @@ async function startServer() {
       }
 
       res.json({ session, unlockedImageUrl });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Start verification error:', error);
-      res.status(500).json({ error: error.message || 'Could not start verification session.' });
+      res.status(500).json({ error: getErrorMessage(error, 'Could not start verification session.') });
     }
   });
 
@@ -412,6 +512,15 @@ async function startServer() {
       const { answerText } = req.body as { answerText?: string };
       if (!answerText || !answerText.trim()) {
         return res.status(400).json({ error: 'Please provide an answer.' });
+      }
+
+      const [existingSession] = await db
+        .select()
+        .from(verificationSessions)
+        .where(eq(verificationSessions.id, sessionId))
+        .limit(1);
+      if (!existingSession || existingSession.claimantUserId !== req.user!.sub) {
+        return res.status(403).json({ error: 'Forbidden: You can only answer your own verification session.' });
       }
 
       const session = await processVerificationAnswer({
@@ -429,13 +538,13 @@ async function startServer() {
       }
 
       res.json({ session, unlockedImageUrl });
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Answer verification error:', error);
-      res.status(500).json({ error: error.message || 'Could not evaluate answer.' });
+      res.status(500).json({ error: getErrorMessage(error, 'Could not evaluate answer.') });
     }
   });
 
-  // Sandbox Verification endpoints for immediate testing of seeded matches without requiring Google OAuth popup
+  // Sandbox Verification endpoints for immediate testing of seeded matches
   app.post('/api/demo/verify/start', async (req, res) => {
     try {
       await ensureSeedOnce();
@@ -481,8 +590,8 @@ async function startServer() {
 
       demoSessions.set(sessionKey, initialSession);
       res.json({ session: initialSession });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Could not start demo verification.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Could not start verification.') });
     }
   });
 
@@ -559,7 +668,7 @@ async function startServer() {
         } (${session.handoffCode}) is scheduled for pickup at ${session.handoffLocation}.`;
       } else {
         session.status = 'escalated';
-        replyText = `Verification score (${avgScore}%) fell below the automated release threshold. This claim has been escalated to the Campus Security Desk dispute queue for in-person ID check.`;
+        replyText = `Verification score (${avgScore}%) fell below the automated release threshold. This claim has been escalated to the Security Desk dispute queue for in-person ID check.`;
       }
 
       session.messages.push({
@@ -572,14 +681,21 @@ async function startServer() {
       });
 
       res.json({ session });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Verification evaluation failed.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Verification evaluation failed.') });
     }
   });
 
   // Admin / Security Desk Dispute Resolution
   app.post('/api/admin/disputes/:id/resolve', requireAuth, async (req: AuthRequest, res) => {
     try {
+      const actor = await getUserById(req.user!.sub);
+      if (!actor || actor.role !== 'security_admin') {
+        return res
+          .status(403)
+          .json({ error: 'Forbidden: Security Dispatch administrator access required.' });
+      }
+
       const sessionId = Number(req.params.id);
       const { resolution, note } = req.body as {
         resolution: 'approve_release' | 'reject_claim';
@@ -629,8 +745,8 @@ async function startServer() {
       }
 
       res.json({ session: updated });
-    } catch (error: any) {
-      res.status(500).json({ error: error.message || 'Failed to resolve dispute.' });
+    } catch (error: unknown) {
+      res.status(500).json({ error: getErrorMessage(error, 'Failed to resolve dispute.') });
     }
   });
 
@@ -652,7 +768,7 @@ async function startServer() {
 
   const port = Number(process.env.PORT || 3000);
   app.listen(port, '0.0.0.0', () => {
-    console.log(`Lost & Found Detective server listening on http://localhost:${port}`);
+    process.stdout.write(`Lost & Found Detective server listening on http://localhost:${port}\n`);
   });
 }
 
