@@ -1,6 +1,6 @@
 # The Lost & Found Detective
 
-An intelligent campus and community recovery platform pairing multimodal AI attribute extraction, spatial-temporal match scoring, privacy-sealed found-item photos, blind ownership verification, live Leaflet GPS mapping, and real-time Three.js 3D campus visualization backed by Cloud SQL (PostgreSQL + Drizzle ORM).
+An intelligent campus and community recovery platform pairing multimodal AI attribute extraction, spatial-temporal match scoring, privacy-sealed found-item photos, blind ownership verification, and an animated real-world Leaflet GPS & Satellite map backed by Cloud SQL (PostgreSQL + Drizzle ORM).
 
 ---
 
@@ -10,8 +10,8 @@ An intelligent campus and community recovery platform pairing multimodal AI attr
 - **Client-Side Image Compression** (`src/services/imageOptimizer.ts`): Resizes uploaded photos (max 1024px) and compresses to JPEG in browser memory via offscreen canvas before base64 upload.
 - **Spatial-Temporal Match Engine** (`src/agents/matchingLogic.ts`): Ranks lost/found candidates using multimodal cosine similarity, Haversine GPS distance decay, and chronological loss-before-found alignment.
 - **Privacy-Sealed Found Evidence & Blind Verification** (`src/agents/verificationLogic.ts`): Redacts found-item photos and serial numbers server-side until a claimant passes blind verification questions generated from hidden intake clues.
-- **Real GPS Map & 3D Explorer** (`src/components/RealGpsMap.tsx`, `src/components/Campus3DScene.tsx`): Live Leaflet + OpenStreetMap geolocation, geocoded place search (cached with TTL), watch-zone geofence alerts, auto-orbiting Three.js 3D campus twin with hover lift, and interactive pointer/gyro 3D tilt cards (`TiltCard3D.tsx`, `motionPhysics.ts`).
-- **Case Dossier, Bookmarks & Smart Sorting** (`src/components/ItemDetailModal.tsx`, `src/hooks/useMotionPreferences.ts`): Click any item for a 3D-animated recovery timeline dossier, copyable share deep-links (`#case=...`), saved case bookmarks, sort modes (newest, value, confidence, GPS proximity), and an interactive 3D Tilt / Calm toggle.
+- **Realistic Animated GPS & Satellite Map** (`src/components/RealGpsMap.tsx`, `src/components/SpatialExplorer.tsx`): Live Leaflet + OpenStreetMap / Aerial Satellite base-layer switcher, animated pulsing GPS beacons, curved geodesic match arcs, smooth camera fly-over tour, cached place search, and watch-zone geofence alerts.
+- **Animated Brand Splash, Ambient Backdrop & 3D Tilt Cards** (`src/components/SplashIntro.tsx`, `src/components/BrandLogo.tsx`, `src/components/AnimatedBackdrop.tsx`, `src/components/TiltCard3D.tsx`): Custom brushed-gold compass crest splash intro on startup, GPU-composited drifting obsidian-gold backdrop, pointer/gyro 3D tilt cards, Case Dossier modal (`ItemDetailModal.tsx`), bookmarks, and Calm/3D Tilt toggle.
 - **Username/Password Accounts & Campus Security Dispute Desk** (`src/lib/passwordAuth.ts`, `src/components/SecurityPortal.tsx`): Salted scrypt password hashing, HMAC-signed session tokens, QR handoff passes, and escalated claim arbitration.
 
 ---
@@ -31,19 +31,21 @@ An intelligent campus and community recovery platform pairing multimodal AI attr
 │   │   ├── verificationLogic.ts     # Privacy redaction & blind Q&A evaluation
 │   │   └── locationLogic.ts         # GPS-to-3D projection & deterministic QR grid generator
 │   ├── components/
-│   │   ├── AppHeader.tsx            # Top navigation & theme header
+│   │   ├── BrandLogo.tsx            # Custom SVG brushed-gold compass shield emblem
+│   │   ├── SplashIntro.tsx          # Animated opening logo splash with immediate skip support
+│   │   ├── AnimatedBackdrop.tsx     # GPU-composited drifting obsidian-gold ambient backdrop
+│   │   ├── AppHeader.tsx            # Top navigation & branded header
 │   │   ├── WorkspaceBar.tsx         # Auth session, 3D tilt toggle, watchlist badge & alerts bar
 │   │   ├── TiltCard3D.tsx           # Hardware-accelerated pointer/gyro 3D tilt & sheen wrapper
 │   │   ├── ItemDetailModal.tsx      # 3D-sprung Case Dossier, timeline & share modal
-│   │   ├── SpatialExplorer.tsx      # Memoized Real GPS / 3D toggle panel
+│   │   ├── SpatialExplorer.tsx      # Memoized Real GPS & Satellite map shell
 │   │   ├── LiveFeed.tsx             # Debounced search, sort, bookmarks & O(1) lookup maps
 │   │   ├── FeedItemCard.tsx         # Memoized 3D-tilting lost/found report card
 │   │   ├── MatchCandidateCard.tsx   # Memoized 3D-tilting match card & animated confidence meter
-│   │   ├── IntakeForm.tsx           # Report form with validation & sample presets
+│   │   ├── IntakeForm.tsx           # Report form with validation, GPS pin-drop & sample presets
 │   │   ├── PhotoDropzone.tsx        # Image validator & canvas compression uploader
 │   │   ├── AttributePreviewCard.tsx # Structured AI/fallback attribute tag preview
-│   │   ├── RealGpsMap.tsx           # Live Leaflet map & cached Nominatim geocoder
-│   │   ├── Campus3DScene.tsx        # Three.js interactive 3D campus scene with auto-orbit
+│   │   ├── RealGpsMap.tsx           # Animated Street/Satellite Leaflet map, beacons, arcs & tour
 │   │   ├── VerificationModal.tsx    # Blind Q&A modal for ownership verification
 │   │   ├── RecoveryPassModal.tsx    # QR handoff pass dialog
 │   │   ├── ProfileView.tsx          # User profile & preferred handoff settings

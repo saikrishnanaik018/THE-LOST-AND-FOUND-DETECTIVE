@@ -11,11 +11,6 @@
   body {
     font-family: var(--font-sans);
     background-color: #070709;
-    background-image:
-      radial-gradient(ellipse 80% 55% at 15% -5%, rgba(212, 175, 55, 0.16), transparent 62%),
-      radial-gradient(ellipse 65% 45% at 88% 8%, rgba(245, 158, 11, 0.1), transparent 58%),
-      radial-gradient(circle at 50% 100%, rgba(180, 130, 35, 0.08), transparent 60%);
-    background-attachment: fixed;
     color: #F5F2EB;
     -webkit-font-smoothing: antialiased;
   }
@@ -67,14 +62,78 @@
   }
 }
 
-/* Dark Obsidian Styling for Real GPS OpenStreetMap Tiles & Popups */
+/* Ambient Background Kinetic Layer */
+@keyframes orbDrift {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate3d(36px, 24px, 0px) scale(1.08);
+  }
+}
+
+@keyframes orbDriftReverse {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate3d(-32px, -22px, 0px) scale(1.06);
+  }
+}
+
+@keyframes compassSpin {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+@keyframes moteFloat {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0px);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(10px, -22px, 0px);
+    opacity: 0.72;
+  }
+}
+
+.bg-orb-drift-slow {
+  animation: orbDrift 18s ease-in-out infinite;
+}
+
+.bg-orb-drift-reverse {
+  animation: orbDriftReverse 22s ease-in-out infinite;
+}
+
+.bg-compass-spin {
+  animation: compassSpin 95s linear infinite;
+}
+
+.bg-mote-float {
+  animation: moteFloat 11s ease-in-out infinite;
+}
+
+/* Dark Obsidian & Realistic Aerial Styling for Leaflet GPS Maps */
 .real-gps-map-container .leaflet-container {
   background-color: #09090d;
   font-family: var(--font-sans);
+  transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.real-gps-map-container .leaflet-tile-pane {
+.real-gps-map-container.map-style-street .leaflet-tile-pane {
   filter: invert(100%) hue-rotate(180deg) brightness(92%) contrast(92%) saturate(65%);
+}
+
+.real-gps-map-container.map-style-satellite .leaflet-tile-pane {
+  filter: brightness(88%) contrast(106%) saturate(108%);
+}
+
+.real-gps-map-container.map-perspective-tilt .leaflet-map-pane {
+  transform-origin: center center;
 }
 
 .real-gps-map-container .leaflet-popup-content-wrapper,
@@ -93,6 +152,67 @@
   color: #fbbf24 !important;
 }
 
+/* Animated Realistic GPS Beacons & Geodesic Match Arcs */
+@keyframes gpsRadarRipple {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.35);
+    opacity: 0;
+  }
+}
+
+@keyframes gpsBeaconPing {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+}
+
+@keyframes mapArcFlow {
+  to {
+    stroke-dashoffset: -36;
+  }
+}
+
+.gps-user-pulse-wrap,
+.gps-item-beacon-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.gps-user-pulse-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid #10b981;
+  animation: gpsRadarRipple 2.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.gps-item-ripple {
+  position: absolute;
+  inset: -5px;
+  border-radius: 9999px;
+  border: 1.5px solid currentColor;
+  animation: gpsRadarRipple 2.4s ease-out infinite;
+}
+
+.gps-item-core {
+  animation: gpsBeaconPing 2.2s ease-in-out infinite;
+}
+
+.real-gps-match-arc {
+  animation: mapArcFlow 1.6s linear infinite;
+}
+
 @keyframes floatSlow {
   0%, 100% {
     transform: translateY(0px);
@@ -108,8 +228,16 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-float-3d,
-  .gold-shimmer-text {
-    animation: none;
+  .gold-shimmer-text,
+  .bg-orb-drift-slow,
+  .bg-orb-drift-reverse,
+  .bg-compass-spin,
+  .bg-mote-float,
+  .gps-user-pulse-ring,
+  .gps-item-ripple,
+  .gps-item-core,
+  .real-gps-match-arc {
+    animation: none !important;
   }
   .card-3d,
   .card-3d:hover {

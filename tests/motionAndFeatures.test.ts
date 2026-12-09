@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildCurvedMatchArcPoints, nextTourIndex } from '../src/agents/locationLogic';
 import {
   buildCaseShareHash,
   computeDeviceTiltFromOrientation,
@@ -131,5 +132,29 @@ describe('3D Tilt Physics, Feed Sorting & Share Hash Deep Links', () => {
     expect(parseCaseHashCode(hash)).toBe('LF-402');
     expect(parseCaseHashCode('')).toBeNull();
     expect(parseCaseHashCode('#other=123')).toBeNull();
+  });
+
+  it('generates curved geodesic match arcs and advances tour stop indices cyclically', () => {
+    const arc = buildCurvedMatchArcPoints(37.8719, -122.2595, 37.875, -122.254, 10);
+    expect(arc.length).toBe(11);
+    expect(arc[0]).toEqual([37.8719, -122.2595]);
+    expect(arc[arc.length - 1]).toEqual([37.875, -122.254]);
+
+    // Midpoint should bow off the straight line
+    const mid = arc[5];
+    const linearLat = (37.8719 + 37.875) / 2;
+    const linearLng = (-122.2595 + -122.254) / 2;
+    expect(mid[0] !== linearLat || mid[1] !== linearLng).toBe(true);
+
+    // Coincident coordinates fall back to endpoints without NaN
+    expect(buildCurvedMatchArcPoints(37.87, -122.25, 37.87, -122.25)).toEqual([
+      [37.87, -122.25],
+      [37.87, -122.25],
+    ]);
+
+    expect(nextTourIndex(0, 4)).toBe(1);
+    expect(nextTourIndex(3, 4)).toBe(0);
+    expect(nextTourIndex(-2, 4)).toBe(0);
+    expect(nextTourIndex(1, 0)).toBe(0);
   });
 });

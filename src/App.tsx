@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { motion, MotionConfig } from 'motion/react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { haversineMeters } from './agents/matchingLogic';
 import { estimateWalkMinutes, formatDistanceMeters } from './agents/locationLogic';
+import { AnimatedBackdrop } from './components/AnimatedBackdrop';
 import { AppHeader, type ActiveView } from './components/AppHeader';
 import { AuthModal } from './components/AuthModal';
 import { IntakeForm } from './components/IntakeForm';
@@ -10,7 +11,8 @@ import { LiveFeed } from './components/LiveFeed';
 import { ProfileView } from './components/ProfileView';
 import { RecoveryPassModal } from './components/RecoveryPassModal';
 import { SecurityPortal } from './components/SecurityPortal';
-import { SpatialExplorer, type SpatialDisplayMode } from './components/SpatialExplorer';
+import { SpatialExplorer } from './components/SpatialExplorer';
+import { SplashIntro } from './components/SplashIntro';
 import { VerificationModal } from './components/VerificationModal';
 import { WorkspaceBar } from './components/WorkspaceBar';
 import type { CampusZone } from './data/campusZones';
@@ -26,10 +28,10 @@ import type { DetectiveItem } from './types';
  */
 export default function App() {
   const [activeView, setActiveView] = useState<ActiveView>('feed');
-  const [spatialMode, setSpatialMode] = useState<SpatialDisplayMode>('gps-map');
   const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [inspectedItem, setInspectedItem] = useState<DetectiveItem | null>(null);
+  const [showIntro, setShowIntro] = useState(true);
 
   const { tiltEnabled, toggleMotionMode } = useMotionMode();
   const { savedIds, toggleSavedCase } = useSavedCases();
@@ -86,11 +88,14 @@ export default function App() {
     (zoneId: string) => {
       setInspectedItem(null);
       setSelectedZoneId(zoneId);
-      setSpatialMode('3d-twin');
       navigateView('map');
     },
     [navigateView]
   );
+
+  const handleDismissIntro = useCallback(() => {
+    setShowIntro(false);
+  }, []);
 
   const handleReportSubmitAndRedirect = useCallback(
     async (payload: Parameters<typeof workspace.handleSubmitReport>[0]) => {
@@ -142,7 +147,13 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-transparent text-[#F5F2EB] flex flex-col">
+      <div className="min-h-screen bg-transparent text-[#F5F2EB] flex flex-col relative isolate">
+        <AnimatedBackdrop enabled={tiltEnabled} />
+
+        <AnimatePresence>
+          {showIntro && <SplashIntro onComplete={handleDismissIntro} />}
+        </AnimatePresence>
+
         <AppHeader
           activeView={activeView}
           authUser={workspace.authUser}
@@ -232,13 +243,10 @@ export default function App() {
 
                   <SpatialExplorer
                     compact
-                    spatialMode={spatialMode}
                     items={state.items}
                     matches={state.matches}
                     selectedZoneId={selectedZoneId}
                     liveLocation={liveLocation}
-                    onChangeMode={setSpatialMode}
-                    onToggleLiveLocation={toggleLiveLocation}
                     onRefreshCurrentLocation={refreshCurrentLocation}
                     onSetMapLocation={setManualMapLocation}
                     onSelectZone={handleToggleZoneSelection}
@@ -291,13 +299,10 @@ export default function App() {
 
                   <SpatialExplorer
                     compact={false}
-                    spatialMode={spatialMode}
                     items={state.items}
                     matches={state.matches}
                     selectedZoneId={selectedZoneId}
                     liveLocation={liveLocation}
-                    onChangeMode={setSpatialMode}
-                    onToggleLiveLocation={toggleLiveLocation}
                     onRefreshCurrentLocation={refreshCurrentLocation}
                     onSetMapLocation={setManualMapLocation}
                     onSelectZone={handleToggleZoneSelection}

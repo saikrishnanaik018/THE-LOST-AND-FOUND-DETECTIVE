@@ -1,5 +1,6 @@
 import React from 'react';
 import type { UserProfile } from '../types';
+import { BrandLogo } from './BrandLogo';
 
 export type ActiveView = 'feed' | 'map' | 'intake' | 'security' | 'profile';
 
@@ -24,14 +25,15 @@ export interface AppHeaderProps {
  */
 export const AppHeader: React.FC<AppHeaderProps> = React.memo(
   ({ activeView, authUser, onNavigate, onOpenAuth, onSignOut }) => (
-    <header className="bg-[#0B0B0F]/95 border-b border-amber-500/20 sticky top-0 z-30">
+    <header className="bg-[#0B0B0F]/98 backdrop-blur-md border-b border-amber-500/20 sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-6">
         <button
           type="button"
           onClick={() => onNavigate('feed')}
-          className="text-sm sm:text-lg font-bold tracking-tight gold-shimmer-text truncate min-w-0 text-left"
+          className="inline-flex items-center gap-2 text-sm sm:text-lg font-bold tracking-tight min-w-0 text-left"
         >
-          The Lost &amp; Found Detective
+          <BrandLogo size={26} className="shrink-0" />
+          <span className="gold-shimmer-text truncate">The Lost &amp; Found Detective</span>
         </button>
 
         <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6 text-sm font-medium">

@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Lock, User, X } from 'lucide-react';
 import { authenticateUserApi } from '../services/apiClient';
 import { getErrorMessage, validateAuthCredentials } from '../services/validation';
 import type { UserProfile } from '../types';
+import { BrandLogo } from './BrandLogo';
 
 interface AuthModalProps {
   initialMode?: 'login' | 'signup';
@@ -23,6 +24,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,10 +73,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div className="w-full max-w-[390px] space-y-3">
         {/* Primary Instagram-Style Login / Sign-up Card */}
@@ -81,8 +93,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <X className="w-4 h-4" />
           </button>
 
-          {/* Wordmark */}
+          {/* Brand Crest & Wordmark */}
           <div className="text-center mb-6">
+            <BrandLogo size={38} className="mx-auto mb-2.5 drop-shadow-[0_0_12px_rgba(245,158,11,0.35)]" />
             <h2
               id="auth-modal-title"
               className="font-display text-2xl font-bold tracking-tight gold-shimmer-text"

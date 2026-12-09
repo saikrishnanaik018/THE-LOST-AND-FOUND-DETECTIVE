@@ -310,7 +310,7 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                 className="px-3.5 py-2 text-xs font-semibold bg-[#181822] border border-amber-500/25 text-amber-200 hover:border-amber-400 rounded-lg flex items-center gap-1.5 transition-colors whitespace-nowrap"
               >
                 <Compass className="w-3.5 h-3.5 text-amber-400" aria-hidden="true" />
-                <span>Focus Zone on Map &amp; 3D</span>
+                <span>Focus Zone on Map</span>
               </button>
 
               <button

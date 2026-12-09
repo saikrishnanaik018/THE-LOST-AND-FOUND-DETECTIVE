@@ -4,8 +4,6 @@ import {
   Calendar,
   CheckCircle2,
   Crosshair,
-  Globe,
-  Layers,
   Search,
 } from 'lucide-react';
 import { CAMPUS_ZONES, type CampusZone } from '../data/campusZones';
@@ -16,7 +14,6 @@ import type { OptimizedImageResult } from '../services/imageOptimizer';
 import { getErrorMessage, validateIntakeSubmission } from '../services/validation';
 import type { LiveLocationState } from '../types';
 import { AttributePreviewCard } from './AttributePreviewCard';
-import { Campus3DScene } from './Campus3DScene';
 import { PhotoDropzone } from './PhotoDropzone';
 import { RealGpsMap } from './RealGpsMap';
 
@@ -64,7 +61,6 @@ export const IntakeForm: React.FC<IntakeFormProps> = React.memo(
     onSubmitReport,
   }) => {
     const [type, setType] = useState<'lost' | 'found'>('lost');
-    const [mapMode, setMapMode] = useState<'gps-map' | '3d-twin'>('gps-map');
     const [description, setDescription] = useState('');
     const [imagePreview, setImagePreview] = useState<string>('');
     const [imageBase64, setImageBase64] = useState<string | undefined>(undefined);
@@ -448,57 +444,16 @@ export const IntakeForm: React.FC<IntakeFormProps> = React.memo(
           </div>
 
           <div className="lg:col-span-6 space-y-6">
-            <div className="space-y-2.5">
-              <div className="inline-flex items-center gap-1 p-1 bg-[#111116] border border-amber-500/20 rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setMapMode('gps-map')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
-                    mapMode === 'gps-map'
-                      ? 'bg-amber-500 text-[#070709]'
-                      : 'text-[#A89F91] hover:text-[#F5F2EB]'
-                  }`}
-                >
-                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Real GPS Map</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMapMode('3d-twin')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors flex items-center gap-1.5 ${
-                    mapMode === '3d-twin'
-                      ? 'bg-amber-500 text-[#070709]'
-                      : 'text-[#A89F91] hover:text-[#F5F2EB]'
-                  }`}
-                >
-                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>3D View</span>
-                </button>
-              </div>
-
-              {mapMode === 'gps-map' ? (
-                <RealGpsMap
-                  mode="pin-drop"
-                  compact
-                  selectedZoneId={selectedZone.id}
-                  pinCoords={pinCoords}
-                  liveLocation={liveLocation}
-                  onRefreshCurrentLocation={onRefreshCurrentLocation}
-                  onSetMapLocation={onSetMapLocation}
-                  onDropPin={handleDropPin}
-                />
-              ) : (
-                <Campus3DScene
-                  mode="pin-drop"
-                  compact
-                  selectedZoneId={selectedZone.id}
-                  pinCoords={pinCoords}
-                  liveLocation={liveLocation}
-                  onToggleLiveLocation={onToggleLiveLocation}
-                  onDropPin={handleDropPin}
-                />
-              )}
-            </div>
+            <RealGpsMap
+              mode="pin-drop"
+              compact
+              selectedZoneId={selectedZone.id}
+              pinCoords={pinCoords}
+              liveLocation={liveLocation}
+              onRefreshCurrentLocation={onRefreshCurrentLocation}
+              onSetMapLocation={onSetMapLocation}
+              onDropPin={handleDropPin}
+            />
 
             <AttributePreviewCard type={type} analysis={analysis} />
           </div>

@@ -72,3 +72,53 @@ export function buildDeterministicQrGrid(seed: string, size = 15): boolean[][] {
 
   return grid;
 }
+
+/**
+ * Generates smooth curved waypoints between two GPS coordinates for geodesic match overlays.
+ */
+export function buildCurvedMatchArcPoints(
+  lat1: number,
+  lng1: number,
+  lat2: number,
+  lng2: number,
+  steps = 16
+): Array<[number, number]> {
+  const safeSteps = Math.max(4, steps);
+  const dLat = lat2 - lat1;
+  const dLng = lng2 - lng1;
+  const distance = Math.hypot(dLat, dLng);
+
+  if (distance < 1e-6) {
+    return [
+      [lat1, lng1],
+      [lat2, lng2],
+    ];
+  }
+
+  // Orthogonal bow proportional to separation so short campus matches remain visibly curved
+  const bow = distance * 0.22;
+  const perpLat = (-dLng / distance) * bow;
+  const perpLng = (dLat / distance) * bow;
+  const ctrlLat = (lat1 + lat2) / 2 + perpLat;
+  const ctrlLng = (lng1 + lng2) / 2 + perpLng;
+
+  const points: Array<[number, number]> = [];
+  for (let i = 0; i <= safeSteps; i++) {
+    const t = i / safeSteps;
+    const inv = 1 - t;
+    const lat = inv * inv * lat1 + 2 * inv * t * ctrlLat + t * t * lat2;
+    const lng = inv * inv * lng1 + 2 * inv * t * ctrlLng + t * t * lng2;
+    points.push([Number(lat.toFixed(6)), Number(lng.toFixed(6))]);
+  }
+  return points;
+}
+
+/**
+ * Advances a cyclic tour stop index safely within list bounds.
+ */
+export function nextTourIndex(currentIndex: number, totalStops: number): number {
+  if (!Number.isFinite(totalStops) || totalStops <= 0) return 0;
+  if (!Number.isFinite(currentIndex) || currentIndex < 0) return 0;
+  return (Math.floor(currentIndex) + 1) % totalStops;
+}
+
