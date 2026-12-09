@@ -1,9 +1,16 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { VisionIntakeResult } from '../agents/geminiService';
 import { buildDeterministicEmbedding, rankMatchesForItem } from '../agents/matchingLogic';
 import { generateHandoffCode } from '../agents/verificationLogic';
 import { findNearestZone } from '../data/campusZones';
 import {
+  answerLocalVerificationSession,
+  buildClientFallbackFeed,
+  buildClientVisionFallback,
+  startLocalVerificationSession,
+} from '../data/fallbackFeed';
+import {
+  ApiClientError,
   analyzeIntakeCached,
   answerDemoVerificationApi,
   answerVerificationApi,
@@ -51,6 +58,7 @@ export function useDetectiveWorkspace() {
   const [verifyingSubmit, setVerifyingSubmit] = useState(false);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [recoveryPassData, setRecoveryPassData] = useState<RecoveryPassPayload | null>(null);
+  const localMatchIdsRef = useRef<Set<number>>(new Set());
 
   const loadFeed = useCallback(async (token: string | null) => {
     dispatch({ type: 'LOAD_START' });
@@ -58,6 +66,10 @@ export function useDetectiveWorkspace() {
       const payload = await fetchFeedApi(token);
       dispatch({ type: 'LOAD_SUCCESS', payload });
     } catch (err: unknown) {
+      if (err instanceof ApiClientError && (err.status === 404 || err.status === 0)) {
+        dispatch({ type: 'LOAD_SUCCESS', payload: buildClientFallbackFeed() });
+        return;
+      }
       dispatch({
         type: 'LOAD_ERROR',
         error: getErrorMessage(err, 'Unable to connect to Lost & Found server.'),
@@ -193,7 +205,19 @@ export function useDetectiveWorkspace() {
   );
 
   const handleAnalyzeVision = useCallback(
-    (payload: IntakeAnalysisPayload): Promise<VisionIntakeResult> => analyzeIntakeCached(payload),
+    async (payload: IntakeAnalysisPayload): Promise<VisionIntakeResult> => {
+      try {
+        return await analyzeIntakeCached(payload);
+      } catch (err: unknown) {
+        if (err instanceof ApiClientError && (err.status === 404 || err.status === 0)) {
+          return buildClientVisionFallback({
+            type: payload.type,
+            description: payload.description,
+          });
+        }
+        throw err;
+      }
+    },
     []
   );
 
@@ -305,6 +329,7 @@ export function useDetectiveWorkspace() {
           status: 'pending',
           createdAt: new Date().toISOString(),
         };
+        localMatchIdsRef.current.add(previewMatch.id);
       }
 
       dispatch({ type: 'ADD_PREVIEW_REPORT', item: newItem, match: previewMatch });
@@ -317,6 +342,12 @@ export function useDetectiveWorkspace() {
     async (match: DetectiveMatch) => {
       setVerifyError(null);
       setActiveMatch(match);
+      const foundItem = itemById.get(match.foundItemId);
+
+      if (localMatchIdsRef.current.has(match.id)) {
+        setActiveSession(startLocalVerificationSession({ match, foundItem }));
+        return;
+      }
 
       try {
         if (authToken) {
@@ -334,10 +365,14 @@ export function useDetectiveWorkspace() {
           });
         }
       } catch (err: unknown) {
+        if (err instanceof ApiClientError && (err.status === 404 || err.status === 0)) {
+          setActiveSession(startLocalVerificationSession({ match, foundItem }));
+          return;
+        }
         setVerifyError(getErrorMessage(err, 'Verification startup failed.'));
       }
     },
-    [authToken]
+    [authToken, itemById]
   );
 
   const handleSubmitVerificationAnswer = useCallback(
@@ -345,7 +380,27 @@ export function useDetectiveWorkspace() {
       if (!activeSession) return;
       setVerifyingSubmit(true);
       setVerifyError(null);
+      const isLocalSession = String(activeSession.id).startsWith('local-');
+      const foundItem = activeMatch ? itemById.get(activeMatch.foundItemId) : undefined;
+
       try {
+        if (isLocalSession) {
+          const updated = answerLocalVerificationSession({
+            session: activeSession,
+            foundItem,
+            answerText,
+          });
+          setActiveSession(updated);
+          if (activeMatch) {
+            dispatch({
+              type: 'APPLY_VERIFICATION_OUTCOME',
+              match: activeMatch,
+              session: updated,
+            });
+          }
+          return;
+        }
+
         if (!activeSession.isDemo && authToken) {
           const data = await answerVerificationApi(authToken, activeSession.id, answerText);
           setActiveSession({
@@ -367,12 +422,28 @@ export function useDetectiveWorkspace() {
           }
         }
       } catch (err: unknown) {
+        if (err instanceof ApiClientError && (err.status === 404 || err.status === 0)) {
+          const updated = answerLocalVerificationSession({
+            session: activeSession,
+            foundItem,
+            answerText,
+          });
+          setActiveSession(updated);
+          if (activeMatch) {
+            dispatch({
+              type: 'APPLY_VERIFICATION_OUTCOME',
+              match: activeMatch,
+              session: updated,
+            });
+          }
+          return;
+        }
         setVerifyError(getErrorMessage(err, 'Verification evaluation failed.'));
       } finally {
         setVerifyingSubmit(false);
       }
     },
-    [activeMatch, activeSession, authToken, loadFeed]
+    [activeMatch, activeSession, authToken, itemById, loadFeed]
   );
 
   const handleCloseVerification = useCallback(() => {

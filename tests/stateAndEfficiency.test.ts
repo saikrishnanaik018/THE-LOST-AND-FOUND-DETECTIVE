@@ -6,6 +6,12 @@ import {
   computeTargetDimensions,
   estimateBase64Bytes,
 } from '../src/services/imageOptimizer';
+import {
+  answerLocalVerificationSession,
+  buildClientFallbackFeed,
+  buildClientVisionFallback,
+  startLocalVerificationSession,
+} from '../src/data/fallbackFeed';
 import { ApiClientError, fetchWithTimeout } from '../src/services/apiClient';
 import type {
   ActiveVerificationSession,
@@ -342,5 +348,39 @@ describe('State Management, Error States, Debouncing & Image Optimization', () =
       status: 408,
       isTimeout: true,
     });
+  });
+
+  it('builds static fallback feed with sealed found items and completes local verification cleanly', () => {
+    const fallback = buildClientFallbackFeed();
+    expect(fallback.items.length).toBeGreaterThanOrEqual(5);
+    const sealedFound = fallback.items.find((i) => i.type === 'found' && i.photoLocked);
+    expect(sealedFound).toBeDefined();
+    expect(sealedFound?.imageUrl).toBe('');
+
+    const tags = buildClientVisionFallback({
+      type: 'lost',
+      description: 'Matte black Sony headphones near Alder Library',
+    });
+    expect(tags.brand).toBe('Sony');
+    expect(tags.usedFallback).toBe(true);
+
+    const firstMatch = fallback.matches[0];
+    const foundMatchItem = fallback.items.find((i) => i.id === firstMatch.foundItemId);
+    let session = startLocalVerificationSession({ match: firstMatch, foundItem: foundMatchItem });
+    expect(session.status).toBe('in_progress');
+    expect(session.questions.length).toBeGreaterThan(0);
+
+    session = answerLocalVerificationSession({
+      session,
+      foundItem: foundMatchItem,
+      answerText: 'Teal geometric mountain sticker inside the right hinge',
+    });
+    session = answerLocalVerificationSession({
+      session,
+      foundItem: foundMatchItem,
+      answerText: 'Spiral notebook and architecture books on the wooden desk',
+    });
+    expect(session.status).toBe('passed');
+    expect(session.handoffCode).toBeTruthy();
   });
 });
